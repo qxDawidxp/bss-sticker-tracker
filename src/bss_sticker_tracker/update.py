@@ -182,6 +182,45 @@ def install(new_exe: Path, exe: Path) -> None:
         raise UpdateError(f"Couldn't move the new version into place: {e}") from e
 
 
+def clean_child_env(environ, meipass: str | None) -> dict:
+    """Environment for starting a fresh copy of the app from inside the running one.
+
+    A PyInstaller one-file exe unpacks itself to a temporary _MEIxxxx folder and passes its
+    location to child processes through environment variables. Started with those, the new
+    exe would try to load Qt from the *old* process's folder, which is deleted as the old
+    process exits ("DLL load failed while importing QtCore"). So: ask the bootloader for a
+    clean start, and drop every variable that points into the old folder.
+    """
+    env = {k: v for k, v in dict(environ).items()
+           if not k.upper().startswith("_PYI_") and k.upper() != "_MEIPASS2"}
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    if meipass:
+        old = os.path.normcase(os.path.normpath(meipass))
+        for k, v in list(env.items()):
+            if k == "PYINSTALLER_RESET_ENVIRONMENT" or old not in os.path.normcase(v):
+                continue
+            parts = [p for p in v.split(os.pathsep)
+                     if p and old not in os.path.normcase(os.path.normpath(p))]
+            if parts and k.upper() == "PATH":
+                env[k] = os.pathsep.join(parts)
+            else:
+                del env[k]
+    return env
+
+
+def relaunch(exe: Path) -> None:
+    """Start ``exe`` as a new, independent process with a clean environment."""
+    import subprocess
+    import sys
+
+    flags = 0
+    if os.name == "nt":
+        flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+    subprocess.Popen([str(exe)], cwd=str(Path(exe).parent), close_fds=True, creationflags=flags,
+                     env=clean_child_env(os.environ, getattr(sys, "_MEIPASS", None)),
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def cleanup_old(exe: Path) -> None:
     """Remove leftovers of a previous update (called at startup)."""
     for p in (old_path(Path(exe)), download_path(Path(exe))):

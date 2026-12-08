@@ -125,3 +125,26 @@ def test_install_rolls_back(tmp_path):
     with pytest.raises(update.UpdateError):
         update.install(tmp_path / "does-not-exist.exe", exe)
     assert exe.read_bytes() == b"MZ old"
+
+
+def test_clean_child_env_drops_old_bundle(tmp_path):
+    import os
+
+    mei = str(tmp_path / "_MEI12345")
+    system = str(tmp_path / "system32")
+    env = {
+        "PATH": os.pathsep.join([mei, system, os.path.join(mei, "PySide6")]),
+        "QT_PLUGIN_PATH": os.path.join(mei, "PySide6", "plugins"),
+        "_PYI_ARCHIVE_FILE": str(tmp_path / "BSSStickerTracker.exe"),
+        "_PYI_PARENT_PROCESS_LEVEL": "1",
+        "_MEIPASS2": mei,
+        "APPDATA": str(tmp_path / "Roaming"),
+    }
+    out = update.clean_child_env(env, mei)
+    assert out["PYINSTALLER_RESET_ENVIRONMENT"] == "1"
+    assert out["PATH"] == system
+    assert out["APPDATA"] == env["APPDATA"]
+    for gone in ("QT_PLUGIN_PATH", "_PYI_ARCHIVE_FILE", "_PYI_PARENT_PROCESS_LEVEL", "_MEIPASS2"):
+        assert gone not in out
+    assert update.clean_child_env({"PATH": "x"}, None) == {"PATH": "x", "PYINSTALLER_RESET_ENVIRONMENT": "1"}
+

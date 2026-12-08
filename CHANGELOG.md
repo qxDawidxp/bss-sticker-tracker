@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-09
+
+### Fixed
+- After **Update now**, the new version failed to start ("DLL load failed while importing QtCore", plus a "Failed to remove temporary directory" warning). The restart now starts the new exe with a clean environment. The update itself had already been installed; starting the app again by hand worked.
+
 ## [1.1.1] - 2026-12-09
 
 ### Changed
@@ -44,7 +49,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - About & credits dialog with data version, data source, licences and the disclaimer.
 - GitHub Actions: Windows exe and data zip built on every `v*` tag; CI runs the data tests.
 
-[Unreleased]: https://github.com/qxDawidxp/bss-sticker-tracker/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/qxDawidxp/bss-sticker-tracker/compare/v1.1.2...HEAD
+[1.1.2]: https://github.com/qxDawidxp/bss-sticker-tracker/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/qxDawidxp/bss-sticker-tracker/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/qxDawidxp/bss-sticker-tracker/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/qxDawidxp/bss-sticker-tracker/releases/tag/v1.0.0

@@ -10,7 +10,7 @@ import sys
 import threading
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QProcess, QTimer, QUrl, Signal
+from PySide6.QtCore import QObject, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication, QMessageBox, QProgressDialog
 
@@ -177,7 +177,12 @@ class UpdateManager(QObject):
         QMessageBox.information(self.window, "Update installed",
                                 f"{APP_TITLE} {info.version} is installed. The app will now restart.")
         self.window.close()  # saves window layout
-        QProcess.startDetached(str(exe), [])
+        try:
+            update.relaunch(exe)  # clean environment, see update.clean_child_env
+        except OSError as e:
+            QMessageBox.warning(None, "Update installed",
+                                f"The update is installed, but the app couldn't restart itself ({e}).\n\n"
+                                "Please start it again.")
         QApplication.quit()
 
     def _failed(self, info: update.ReleaseInfo, message: str):
