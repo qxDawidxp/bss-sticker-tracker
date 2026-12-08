@@ -1,0 +1,4 @@
+{
+ "note": "Empty starting progress for new users. Fill stacked_ids with sticker ids to pre-seed progress.",
+ "stacked_ids": []
+}

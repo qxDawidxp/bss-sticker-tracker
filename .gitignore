@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# PyInstaller output (release exes are attached to GitHub Releases, never committed)
+build/
+dist/
+*.exe
+
+# Local user files: never commit personal progress or settings
+progress.json
+progress.*.json
+settings.json
+error.log
+bss_sticker_progress_*.json
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+
+# OS junk
+Thumbs.db
+Desktop.ini
+.DS_Store
