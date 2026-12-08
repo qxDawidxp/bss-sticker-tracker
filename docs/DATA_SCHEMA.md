@@ -1,4 +1,4 @@
-# `stickers.json` data schema (version 2)
+# `stickers.json` data schema (version 3)
 
 The app reads everything about stickers from `data/stickers.json`. Nothing about stickers is hard-coded, so you can fix or extend the data by editing this file.
 
@@ -17,7 +17,8 @@ Top level:
 | `in_game_counts` | Reference totals from the game |
 | `difficulty_tiers` | Tier number → name (`"1": "Easy"` … `"6": "Limited / event-only / exclusive"`) |
 | `difficulty_method` | Text description of the difficulty heuristic |
-| `hive_priority` | Description of the hive-priority fields and their `sources` |
+| `hive_priority` | Description of the hive-priority fields, their `sources` and the `derivation_rules` for Derived values |
+| `source_fields` | Description of the source-status fields |
 
 ## Each sticker
 
@@ -42,11 +43,17 @@ Top level:
 | `difficulty_label` | string | Tier name |
 | `difficulty_score` | number | Lower = easier; tier 6 is 10 or more so it sorts last |
 | `difficulty_rank` | int | 1 = easiest overall. **The default sort.** |
-| `easiest_method` | string / null | The currently available method the score is based on |
+| `easiest_method` | string | The method the score is based on. Never null since schema 3: for stickers you can't get right now it's the best known method with a bracketed label, e.g. `"… (this source has ended)"` |
+| `easiest_method_available` | bool | Whether `easiest_method` works right now |
+| `source_status` | string | `available`, `seasonal`, `ended` or `exclusive`: whether any method works right now |
+| `obtain_summary` | string | One readable line with every known source. Never empty |
+| `source_note` | string / null | Explanation for stickers that can't be obtained right now |
 | `tips` | string | 1–3 sentences of practical, hive-neutral advice |
-| `hive_priority` | object | `{red, blue, white}`, each `true` / `false` / `null` |
-| `hive_priority_level` | object | `{red, blue, white}`: the raw community rating (Highest, High, In Between, Low, Lowest, Not Helpful, Optional) or `null` |
-| `hive_priority_basis` | object | `{red, blue, white}`: list of short strings explaining the flag |
+| `hive_priority` | object | `{red, blue, white}`, each `true` / `false` (never null since schema 3) |
+| `hive_priority_level` | object | `{red, blue, white}`: Highest, High, In Between, Low, Lowest, Not Helpful or Optional |
+| `hive_priority_source` | object | `{red, blue, white}`: `community sheet`, `community sheet note`, `HeroBSS stat list` or `derived` |
+| `hive_priority_derived` | object | `{red, blue, white}`: `true` when the source is `derived` (an estimate) |
+| `hive_priority_basis` | object | `{red, blue, white}`: list of short strings explaining the value (the app's "Why?" tooltip) |
 | `tradeable` | bool / null | `null` = unknown |
 | `tradeable_note` | string / null | |
 | `icon_file` | string | Path relative to the data folder, e.g. `icons/sitting_green_shirt_bear.png` |
@@ -72,9 +79,12 @@ Top level:
 
 For each colour, `hive_priority` is:
 
-- `true`: rated **Highest** or **High** by the community priority guide (red: also if the boost is on the HeroBSS stat list)
-- `false`: covered by the sources but not a top priority (not the same as useless)
-- `null`: not covered by the sources. The app shows "No data for this hive colour", never "not priority".
+- `true`: the level is **Highest** or **High** (red: also if the boost is on the HeroBSS stat list)
+- `false`: not a top priority (not the same as useless)
+
+`hive_priority_source` says where the value comes from. Anything other than `derived` is shown with a **Community** badge; `derived` values get a muted **Derived** badge and an outlined `~` list badge, because they are estimates worked out by the rules in `meta.hive_priority.derivation_rules`. Settings → *Include derived (estimated) priorities* (on by default) decides whether derived values count for the badges, the *Priority only* filter, the *Priority first* sort and the counter.
+
+Older data (schema 2) could have `null` here; the app still shows that as "No data for this hive colour", never as "not priority".
 
 ## Difficulty
 
@@ -86,6 +96,8 @@ Each method gets a score: a rarity word, or for "1 in N" odds `1.2 + 0.8·log10(
 - Unknown extra fields are ignored, and every field except `id` is optional.
 - A missing icon shows a grey "?" placeholder.
 - If `stickers.json` in the external `data/` folder is broken, the app says so and uses its built-in copy.
+- If the external `stickers.json` has a `schema_version` below 3 and the built-in copy is newer, the app uses the built-in copy and offers to update the folder (backing up the old file).
+- Every known obtain method is always listed, whatever `source_status` is. If `easiest_method` is missing (old data), the app shows `obtain_summary`, then the first obtain method, and only then "No source listed".
 
 ## Licence
 

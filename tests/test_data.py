@@ -41,11 +41,44 @@ def test_tiers_in_range(stickers):
     assert all(s["difficulty_tier"] in range(1, 7) for s in stickers)
 
 
-def test_hive_priority_keys(stickers):
+COLOURS = ("red", "blue", "white")
+LEVELS = {"Highest", "High", "In Between", "Low", "Lowest", "Not Helpful", "Optional"}
+PRIORITY_SOURCES = {"community sheet", "community sheet note", "HeroBSS stat list", "derived"}
+SOURCE_STATUSES = {"available", "seasonal", "ended", "exclusive"}
+
+
+def test_schema_version(stickers_json):
+    assert stickers_json["meta"]["schema_version"] == 3
+
+
+def test_every_sticker_has_a_source(stickers):
     for s in stickers:
-        hp = s["hive_priority"]
-        assert set(hp) >= {"red", "blue", "white"}, s["id"]
-        assert all(v in (True, False, None) for v in hp.values()), s["id"]
+        assert isinstance(s["obtain_methods"], list) and s["obtain_methods"], s["id"]
+        assert isinstance(s["easiest_method"], str) and s["easiest_method"].strip(), s["id"]
+        assert isinstance(s["obtain_summary"], str) and s["obtain_summary"].strip(), s["id"]
+        assert s["source_status"] in SOURCE_STATUSES, s["id"]
+        assert isinstance(s["easiest_method_available"], bool), s["id"]
+
+
+def test_source_status_counts(stickers):
+    counts = {k: sum(1 for s in stickers if s["source_status"] == k) for k in SOURCE_STATUSES}
+    assert counts == {"available": 266, "seasonal": 11, "ended": 12, "exclusive": 2}
+
+
+def test_hive_priority_complete(stickers):
+    for s in stickers:
+        for c in COLOURS:
+            assert isinstance(s["hive_priority"][c], bool), (s["id"], c)
+            assert s["hive_priority_level"][c] in LEVELS, (s["id"], c)
+            assert s["hive_priority_source"][c] in PRIORITY_SOURCES, (s["id"], c)
+            assert s["hive_priority_derived"][c] == (s["hive_priority_source"][c] == "derived"), (s["id"], c)
+
+
+def test_hive_priority_counts(stickers):
+    true = {c: sum(1 for s in stickers if s["hive_priority"][c]) for c in COLOURS}
+    derived = {c: sum(1 for s in stickers if s["hive_priority_derived"][c]) for c in COLOURS}
+    assert true == {"red": 131, "blue": 162, "white": 119}
+    assert derived == {"red": 116, "blue": 145, "white": 203}
 
 
 def test_nothing_stacked(stickers):

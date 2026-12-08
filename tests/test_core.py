@@ -19,9 +19,9 @@ def sticker(sid, **kw):
 
 
 def test_loads_real_data():
-    data, warnings = core.load_sticker_data()
-    assert len(data.stickers) == 291 and not warnings
-    assert data.meta.get("schema_version") == 2
+    data, warnings, outdated = core.load_sticker_data()
+    assert len(data.stickers) == 291 and not warnings and outdated is None
+    assert data.schema_version == 3
 
 
 def test_tolerates_extra_and_missing_fields(tmp_path):
@@ -38,7 +38,7 @@ def test_malformed_external_falls_back_to_bundled(tmp_path, monkeypatch):
     write_data(bundled, [sticker("x")])
     monkeypatch.setattr(core, "external_data_dir", lambda: ext)
     monkeypatch.setattr(core, "bundled_data_dir", lambda: bundled)
-    data, warnings = core.load_sticker_data()
+    data, warnings, _ = core.load_sticker_data()
     assert data.dir == bundled and len(warnings) == 1 and "not valid JSON" in warnings[0]
 
 
@@ -85,7 +85,7 @@ def test_progress_roundtrip_and_import(tmp_path):
 
 
 def test_first_run_seeds_empty_progress(tmp_path):
-    data, _ = core.load_sticker_data()
+    data, _, _ = core.load_sticker_data()
     p = core.ProgressStore(tmp_path / "progress.json")
     p.load_or_seed(data)
     assert p.count() == 0 and (tmp_path / "progress.json").is_file()
@@ -101,8 +101,72 @@ def test_settings_hive_colour(tmp_path):
 
 
 def test_filter_priority_only():
-    data, _ = core.load_sticker_data()
+    data, _, _ = core.load_sticker_data()
     st = core.FilterState()
     st.priority_only, st.hive_color = True, "red"
     red = [s for s in data.stickers if st.accepts(s, data)]
     assert red and all(s["hive_priority"]["red"] is True for s in red)
+
+
+def test_old_external_schema_uses_newer_bundled(tmp_path, monkeypatch):
+    ext, bundled = tmp_path / "ext", tmp_path / "bundled"
+    write_data(ext, [sticker("old")], meta={"schema_version": 2})
+    write_data(bundled, [sticker("new")], meta={"schema_version": 3})
+    monkeypatch.setattr(core, "external_data_dir", lambda: ext)
+    monkeypatch.setattr(core, "bundled_data_dir", lambda: bundled)
+    data, warnings, outdated = core.load_sticker_data()
+    assert data.dir == bundled and not warnings
+    assert outdated is not None and outdated.old_version == 2 and outdated.new_version == 3
+
+
+def test_current_external_schema_wins(tmp_path, monkeypatch):
+    ext, bundled = tmp_path / "ext", tmp_path / "bundled"
+    write_data(ext, [sticker("edited")], meta={"schema_version": 3})
+    write_data(bundled, [sticker("new")], meta={"schema_version": 3})
+    monkeypatch.setattr(core, "external_data_dir", lambda: ext)
+    monkeypatch.setattr(core, "bundled_data_dir", lambda: bundled)
+    data, _, outdated = core.load_sticker_data()
+    assert data.dir == ext and outdated is None
+
+
+def test_derived_priority_rule():
+    s = sticker("d", hive_priority={"red": True, "blue": True, "white": False},
+                hive_priority_source={"red": "derived", "blue": "community sheet", "white": "derived"},
+                hive_priority_derived={"red": True, "blue": False, "white": True})
+    assert core.is_priority(s, "red") and not core.is_priority(s, "red", include_derived=False)
+    assert core.is_priority(s, "blue", include_derived=False)
+    assert core.priority_colours(s, include_derived=False) == ["blue"]
+    assert core.priority_source_label(s, "red") == "Derived"
+    assert core.priority_source_label(s, "blue") == "Community"
+    st = core.FilterState()
+    st.priority_only, st.hive_color, st.include_derived = True, "red", False
+    data_stub = type("D", (), {"search_text": {}})()
+    assert not st.accepts(s, data_stub)
+    st.include_derived = True
+    assert st.accepts(s, data_stub)
+
+
+def test_easiest_method_fallbacks():
+    assert core.easiest_method_text(sticker("a", easiest_method="Buy it")) == "Buy it"
+    assert core.easiest_method_text(sticker("b", easiest_method=None, obtain_summary="Trade only")) == "Trade only"
+    s = sticker("c", easiest_method=None, obtain_methods=[{"method": "Old event", "availability": "ended"}])
+    assert core.easiest_method_text(s) == "Old event (ended)"
+    assert core.source_status(s) == "ended"
+    assert core.easiest_method_text(sticker("d")) == "No source listed"
+
+
+def test_secret_stickers_shown_by_default(tmp_path):
+    data, _, _ = core.load_sticker_data()
+    st = core.FilterState()
+    shown = {s["id"] for s in data.stickers if st.accepts(s, data)}
+    assert {"play_button", "gamer_chat_icon"} <= shown
+    assert core.Settings(tmp_path / "settings.json").show_secret is True
+
+
+def test_settings_flags_default_on(tmp_path):
+    s = core.Settings(tmp_path / "settings.json")
+    assert s.include_derived and s.check_updates and s.skipped_version == ""
+    s.include_derived = False
+    s.skipped_version = "9.9.9"
+    s2 = core.Settings(tmp_path / "settings.json")
+    assert s2.include_derived is False and s2.skipped_version == "9.9.9" and s2.check_updates

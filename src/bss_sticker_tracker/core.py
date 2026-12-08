@@ -140,6 +140,16 @@ HIVE_CHIP_COLORS = {  # colour -> (background, text, border)
 }
 PRIORITY_BADGE = ("#f5b800", "#000000")
 PRIORITY_BADGE_TEXT = "★ Priority for your hive"
+PRIORITY_BADGE_TEXT_DERIVED = "☆ Priority for your hive ~"  # outlined: an estimate, not community-rated
+DERIVED_TOOLTIP = ("No community guide rates this sticker for this hive colour. This is an estimate based "
+                   "on how the same boost is rated for similar stickers.")
+
+# source_status (schema v3) -> (short label, explanation). "available" gets no badge.
+SOURCE_STATUS_LABELS = {
+    "seasonal": ("Seasonal", "Event only, not live"),
+    "ended": ("Ended", "Source ended, trade only"),
+    "exclusive": ("Exclusive", "Giveaway only"),
+}
 
 # Abbreviations used in boost_stat keys (see the primer); everything else is title-cased.
 _STAT_WORDS = {
@@ -194,6 +204,44 @@ def num(value, default=math.inf):
         return float(value)
     except (TypeError, ValueError):
         return default
+
+
+def source_status(sticker) -> str:
+    """'available' | 'seasonal' | 'ended' | 'exclusive' (schema v3); older data: guessed from the methods."""
+    v = sticker.get("source_status")
+    if isinstance(v, str) and v:
+        return v
+    avail = {m.get("availability") for m in sticker.get("obtain_methods") or [] if isinstance(m, dict)}
+    if not avail or "available" in avail:
+        return "available"
+    for status in ("seasonal", "exclusive", "ended"):
+        if status in avail:
+            return status
+    return "available"
+
+
+def easiest_method_text(sticker) -> str:
+    """One line describing how to get it. Never 'source not found' while any source is known.
+
+    v3 data always fills easiest_method; for older data fall back to obtain_summary, then the
+    first obtain method, and only then 'No source listed'.
+    """
+    for key in ("easiest_method", "obtain_summary"):
+        v = sticker.get(key)
+        if isinstance(v, str) and v.strip():
+            return v.strip()
+    for m in sticker.get("obtain_methods") or []:
+        if isinstance(m, dict) and m.get("method"):
+            avail = m.get("availability")
+            return str(m["method"]) + (f" ({avail})" if avail and avail != "available" else "")
+    return "No source listed"
+
+
+def method_is_available(sticker) -> bool:
+    v = sticker.get("easiest_method_available")
+    if isinstance(v, bool):
+        return v
+    return bool(sticker.get("easiest_method")) and source_status(sticker) == "available"
 
 
 def tier_of(sticker) -> int | None:
@@ -253,15 +301,42 @@ def priority_basis(sticker, colour: str) -> list[str]:
     return [str(v)] if v else []
 
 
-def priority_colours(sticker) -> list[str]:
-    return [c for c in HIVE_COLORS if priority_value(sticker, c) is True]
+def priority_source(sticker, colour: str) -> str | None:
+    v = _colour_field(sticker, "hive_priority_source", colour)
+    return str(v) if v else None
 
 
-def is_priority(sticker, choice: str) -> bool:
+def priority_derived(sticker, colour: str) -> bool:
+    """True when the value is an estimate ('derived'), not rated by a community source."""
+    v = _colour_field(sticker, "hive_priority_derived", colour)
+    if isinstance(v, bool):
+        return v
+    return priority_source(sticker, colour) == "derived"
+
+
+def counts_as_priority(sticker, colour: str, include_derived: bool = True) -> bool:
+    """The single rule used by badges, the Priority-only filter, the sort and the counter."""
+    if priority_value(sticker, colour) is not True:
+        return False
+    return include_derived or not priority_derived(sticker, colour)
+
+
+def priority_colours(sticker, include_derived: bool = True) -> list[str]:
+    return [c for c in HIVE_COLORS if counts_as_priority(sticker, c, include_derived)]
+
+
+def is_priority(sticker, choice: str, include_derived: bool = True) -> bool:
     """Priority for the chosen hive; for 'all', priority for any colour."""
     if choice == "all":
-        return bool(priority_colours(sticker))
-    return priority_value(sticker, choice) is True
+        return bool(priority_colours(sticker, include_derived))
+    return counts_as_priority(sticker, choice, include_derived)
+
+
+def priority_source_label(sticker, colour: str) -> str:
+    """'Derived' or 'Community' (empty when the data has no value for this colour)."""
+    if priority_value(sticker, colour) is None:
+        return ""
+    return "Derived" if priority_derived(sticker, colour) else "Community"
 
 
 def priority_status_text(sticker, colour: str) -> str:
@@ -312,7 +387,7 @@ class StickerData:
         # Lower-case haystack for text search: name, flavor text, methods, tips.
         self.search_text: dict[str, str] = {}
         for s in self.stickers:
-            parts = [s.get("name"), s.get("flavor_text"), s.get("tips")]
+            parts = [s.get("name"), s.get("flavor_text"), s.get("tips"), s.get("obtain_summary")]
             parts += [m.get("method") for m in s.get("obtain_methods") or [] if isinstance(m, dict)]
             self.search_text[s["id"]] = " ".join(str(p) for p in parts if p).lower()
 
@@ -333,18 +408,39 @@ class StickerData:
         self.sub_groups = sorted({s.get("sub_group") for s in self.stickers if s.get("sub_group")}, key=pretty)
 
     @property
+    def schema_version(self) -> int:
+        try:
+            return int(self.meta.get("schema_version"))
+        except (TypeError, ValueError):
+            return 0
+
+    @property
     def version_text(self) -> str:
         return f"generated {txt(self.meta.get('generated'))}, schema version {txt(self.meta.get('schema_version'))}"
 
 
-def load_sticker_data() -> tuple[StickerData, list[str]]:
+# Data older than this lacks source_status / derived priorities and showed "source not found".
+MIN_SCHEMA_VERSION = 3
+
+
+class OutdatedData:
+    """An external stickers.json that was skipped because the built-in copy is newer."""
+
+    def __init__(self, path: Path, old_version: int, new_version: int):
+        self.path, self.old_version, self.new_version = Path(path), old_version, new_version
+
+
+def load_sticker_data() -> tuple[StickerData, list[str], OutdatedData | None]:
     """Load data/stickers.json: external folder first, bundled copy as fallback.
 
-    Returns (data, warnings). Warnings describe a broken external file that was skipped.
+    Returns (data, warnings, outdated). Warnings describe a broken external file that was
+    skipped. ``outdated`` is set when an external file with an old schema (below
+    MIN_SCHEMA_VERSION and below the built-in copy) was skipped in favour of the built-in data.
     Raises DataError if no usable file exists.
     """
     warnings: list[str] = []
     bundled = bundled_data_dir()
+    loaded: list[StickerData] = []
     for d in data_search_dirs():
         p = d / "stickers.json"
         if not p.is_file():
@@ -352,9 +448,20 @@ def load_sticker_data() -> tuple[StickerData, list[str]]:
         source = "bundled" if is_frozen() and os.path.normcase(str(d.resolve())) == \
             os.path.normcase(str(bundled.resolve())) else "external"
         try:
-            return StickerData(p, source), warnings
+            loaded.append(StickerData(p, source))
         except (DataError, OSError, UnicodeDecodeError) as e:
             warnings.append(f"{p}: {e}")
+            continue
+        first = loaded[0]
+        if first.schema_version >= MIN_SCHEMA_VERSION:
+            return first, warnings, None
+        if len(loaded) > 1:  # old external file: prefer a newer built-in copy
+            newer = loaded[-1]
+            if newer.schema_version > first.schema_version:
+                return newer, warnings, OutdatedData(first.path, first.schema_version, newer.schema_version)
+            return first, warnings, None
+    if loaded:
+        return loaded[0], warnings, None  # only old data available: still usable (defensive fallbacks)
     raise DataError("\n".join(warnings) or "stickers.json was not found in a data folder.")
 
 
@@ -374,29 +481,29 @@ def category_rank(cat) -> int:
     return CATEGORY_ORDER.index(cat) if cat in CATEGORY_ORDER else len(CATEGORY_ORDER)
 
 
-def key_difficulty(s, hive=None):
+def key_difficulty(s, hive=None, include_derived=True):
     return (num(s.get("difficulty_rank")), num(s.get("difficulty_score")), str(s.get("name", "")).lower())
 
 
-def key_priority_first(s, hive="all"):
-    return (0 if is_priority(s, hive) else 1,) + key_difficulty(s)
+def key_priority_first(s, hive="all", include_derived=True):
+    return (0 if is_priority(s, hive, include_derived) else 1,) + key_difficulty(s)
 
 
-def key_index(s, hive=None):
+def key_index(s, hive=None, include_derived=True):
     return (category_rank(s.get("category")), str(s.get("category")), num(s.get("index_order")),
             str(s.get("name", "")).lower())
 
 
-def key_name(s, hive=None):
+def key_name(s, hive=None, include_derived=True):
     return (str(s.get("name", "")).lower(),)
 
 
-def key_tier(s, hive=None):
+def key_tier(s, hive=None, include_derived=True):
     t = tier_of(s)
     return (t if t is not None else math.inf, str(s.get("name", "")).lower())
 
 
-SORT_MODES = [  # (label, key(sticker, hive_choice)); the first is the default
+SORT_MODES = [  # (label, key(sticker, hive_choice, include_derived)); the first is the default
     ("Easiest first (difficulty)", key_difficulty),
     ("Priority first, then easiest", key_priority_first),
     ("In-game index order", key_index),
@@ -414,9 +521,10 @@ class FilterState:
         self.sub_group = None
         self.tier = None
         self.hide_limited = False
-        self.show_secret = False
+        self.show_secret = True
         self.priority_only = False
         self.hive_color = "all"
+        self.include_derived = True
         self.sort_key = key_difficulty
 
     def accepts(self, s: dict, data: StickerData) -> bool:
@@ -430,7 +538,7 @@ class FilterState:
             return False
         if self.tier is not None and tier_of(s) != self.tier:
             return False
-        if self.priority_only and not is_priority(s, self.hive_color):
+        if self.priority_only and not is_priority(s, self.hive_color, self.include_derived):
             return False
         if self.text:
             hay = data.search_text.get(s["id"], "")
@@ -439,7 +547,7 @@ class FilterState:
         return True
 
     def sort_value(self, s):
-        return self.sort_key(s, self.hive_color)
+        return self.sort_key(s, self.hive_color, self.include_derived)
 
 
 # ---------------------------------------------------------------------------
@@ -549,7 +657,8 @@ VALID_HIVES = {c for c, _ in HIVE_CHOICES}
 
 
 class Settings:
-    """{"version":1,"hive_color":"red|blue|white|all","dark_mode":bool, ...window layout}."""
+    """{"version":1,"hive_color":"red|blue|white|all","dark_mode":bool,"include_derived":bool,
+    "check_updates":bool,"skipped_version":str, ...window layout}."""
 
     def __init__(self, path: Path):
         self.path = Path(path)
@@ -570,6 +679,33 @@ class Settings:
         if value in VALID_HIVES:
             self.values["hive_color"] = value
             self.save()
+
+    def _flag(self, key: str, default: bool) -> bool:
+        v = self.values.get(key)
+        return v if isinstance(v, bool) else default
+
+    def _set_flag(self, key: str, value: bool) -> None:
+        self.values[key] = bool(value)
+        self.save()
+
+    include_derived = property(lambda self: self._flag("include_derived", True),
+                               lambda self, v: self._set_flag("include_derived", v),
+                               doc="Count derived (estimated) priorities. Default on.")
+    show_secret = property(lambda self: self._flag("show_secret", True),
+                           lambda self, v: self._set_flag("show_secret", v),
+                           doc="List the secret stickers (Play Button, Gamer Chat Icon). Default on.")
+    check_updates = property(lambda self: self._flag("check_updates", True),
+                             lambda self, v: self._set_flag("check_updates", v),
+                             doc="Look for a newer GitHub release at startup. Default on.")
+
+    @property
+    def skipped_version(self) -> str:
+        return str(self.values.get("skipped_version") or "")
+
+    @skipped_version.setter
+    def skipped_version(self, value: str) -> None:
+        self.values["skipped_version"] = value
+        self.save()
 
     @property
     def dark_mode(self) -> bool:

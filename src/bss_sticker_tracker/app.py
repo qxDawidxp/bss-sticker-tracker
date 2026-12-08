@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -70,6 +71,9 @@ from .core import (
     HIVE_COLORS,
     PRIORITY_BADGE,
     PRIORITY_BADGE_TEXT,
+    PRIORITY_BADGE_TEXT_DERIVED,
+    DERIVED_TOOLTIP,
+    SOURCE_STATUS_LABELS,
     SORT_MODES,
     TIER_COLORS,
     UNKNOWN_TIER_COLOR,
@@ -81,6 +85,8 @@ from .core import (
     StickerData,
     bundled_data_dir,
     category_label,
+    counts_as_priority,
+    easiest_method_text,
     external_data_dir,
     format_odds_numeric,
     format_pct_number,
@@ -90,20 +96,26 @@ from .core import (
     is_priority,
     key_difficulty,
     load_sticker_data,
+    method_is_available,
     now_iso,
     num,
     pretty,
     pretty_stat,
     priority_basis,
     priority_colours,
+    priority_derived,
+    priority_level,
+    priority_source_label,
     priority_status_text,
     priority_value,
     resources_dir,
+    source_status,
     tier_of,
     txt,
     user_data_dir,
 )
 from .dialogs import AboutDialog, SettingsDialog, WelcomeDialog, hive_chip_html, show_primer
+from .updater import UpdateManager
 
 LIST_ICON = 32
 DETAIL_ICON = 128
@@ -197,11 +209,28 @@ class IconCache:
 # ---------------------------------------------------------------------------
 
 COL_DONE, COL_NAME, COL_TIER, COL_PRIO, COL_GROUP, COL_METHOD, COL_RANK = range(7)
-HEADERS = ["✓", "Sticker", "Tier", "Hive priority", "Category · group", "Easiest available method", "Rank"]
+HEADERS = ["✓", "Sticker", "Tier", "Hive priority", "Category · group", "Easiest method", "Rank"]
 
 
 def priority_tooltip(s) -> str:
-    return "\n".join(f"{c.title()} hive: {priority_status_text(s, c)}" for c in HIVE_COLORS)
+    lines = []
+    for c in HIVE_COLORS:
+        src = priority_source_label(s, c)
+        lines.append(f"{c.title()} hive: {priority_status_text(s, c)}" + (f" [{src}]" if src else ""))
+    if any(priority_derived(s, c) for c in HIVE_COLORS):
+        lines.append("~ / outlined = Derived: an estimate, not rated by a community guide.")
+    return "\n".join(lines)
+
+
+def status_badge_html(s) -> str:
+    """Small badge for stickers that can't be obtained right now ('' when available)."""
+    status = source_status(s)
+    if status not in SOURCE_STATUS_LABELS:
+        return ""
+    label, meaning = SOURCE_STATUS_LABELS[status]
+    col = AVAILABILITY_COLORS.get(status, "#888888")
+    return (f"<span style='background:{col}; color:#fff; font-weight:bold'>&nbsp;{html.escape(label)}&nbsp;</span>"
+            f" <span style='color:#888'>{html.escape(meaning)}</span>")
 
 
 class StickerModel(QAbstractTableModel):
@@ -294,8 +323,12 @@ class StickerModel(QAbstractTableModel):
             if role == Qt.DisplayRole:
                 return group_label(s)
         elif col == COL_METHOD:
-            if role in (Qt.DisplayRole, Qt.ToolTipRole):
-                return s.get("easiest_method") or "(no currently available method)"
+            if role == Qt.DisplayRole:
+                return easiest_method_text(s)
+            if role == Qt.ToolTipRole:
+                return s.get("obtain_summary") or easiest_method_text(s)
+            if role == Qt.ForegroundRole and not method_is_available(s):
+                return QColor("#8a8a8a")
         elif col == COL_RANK:
             if role == Qt.DisplayRole:
                 return txt(s.get("difficulty_rank"))
@@ -334,12 +367,22 @@ class PriorityDelegate(QStyledItemDelegate):
         super().__init__(parent)
         self.state = state
 
-    def badges(self, s) -> list[tuple[str, str, str, str]]:
-        hive = self.state.hive_color
+    def badges(self, s) -> list[tuple[str, str | None, str | None, str]]:
+        """(text, background or None = outlined, text colour or None = palette text, border)."""
+        hive, inc = self.state.hive_color, self.state.include_derived
+        out = []
         if hive == "all":
-            return [(c[0].upper(), *HIVE_CHIP_COLORS[c]) for c in priority_colours(s)]
-        if is_priority(s, hive):
+            for c in priority_colours(s, inc):
+                bg, fg, border = HIVE_CHIP_COLORS[c]
+                if priority_derived(s, c):  # estimate: outlined chip with a "~"
+                    out.append((c[0].upper() + "~", None, border if c == "white" else bg, border))
+                else:
+                    out.append((c[0].upper(), bg, fg, border))
+            return out
+        if counts_as_priority(s, hive, inc):
             bg, fg = PRIORITY_BADGE
+            if priority_derived(s, hive):
+                return [(PRIORITY_BADGE_TEXT_DERIVED, None, None, "#c99700")]
             return [(PRIORITY_BADGE_TEXT, bg, fg, bg)]
         return []
 
@@ -361,13 +404,15 @@ class PriorityDelegate(QStyledItemDelegate):
         h = fm.height() + 6
         x = opt.rect.x() + 6
         y = opt.rect.center().y() - h // 2 + 1
+        selected = bool(opt.state & QStyle.State_Selected)
+        default_fg = opt.palette.color(QPalette.HighlightedText if selected else QPalette.Text)
         for text, bg, fg, border in self.badges(s):
             w = fm.horizontalAdvance(text) + 12
             r = QRect(x, y, w, h)
-            painter.setPen(QPen(QColor(border)))
-            painter.setBrush(QColor(bg))
+            painter.setPen(QPen(QColor(border), 1.5))
+            painter.setBrush(QColor(bg) if bg else Qt.NoBrush)
             painter.drawRoundedRect(r, 4, 4)
-            painter.setPen(QColor(fg))
+            painter.setPen(QColor(fg) if fg and not (selected and not bg) else default_fg)
             painter.drawText(r, Qt.AlignCenter, text)
             x += w + 4
         painter.restore()
@@ -378,8 +423,9 @@ class PriorityDelegate(QStyledItemDelegate):
         font.setBold(True)
         fm = QFontMetrics(font)
         if hive == "all":
-            return 3 * (fm.horizontalAdvance("W") + 16) + 12
+            return 3 * (fm.horizontalAdvance("W~") + 16) + 12
         return max(fm.horizontalAdvance(PRIORITY_BADGE_TEXT) + 26,
+                   fm.horizontalAdvance(PRIORITY_BADGE_TEXT_DERIVED) + 26,
                    QFontMetrics(view.font()).horizontalAdvance(HEADERS[COL_PRIO]) + 24)
 
 
@@ -428,6 +474,71 @@ class StickerProxy(QSortFilterProxyModel):
 # Detail pane
 # ---------------------------------------------------------------------------
 
+class PriorityTable(QWidget):
+    """'Hive priority' section: one row per colour with Community / Derived badges.
+
+    Built from separate labels (not one HTML block) so every badge and "Why?" gets its own
+    tooltip. The labels are created once and only their text changes.
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        grid = QGridLayout(self)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(8)
+        grid.setVerticalSpacing(4)
+        grid.setColumnStretch(4, 1)
+        head = self._label("<h3 style='margin-bottom:0'>Hive priority</h3>"
+                           "<span style='color:#888; font-size:9pt'>From community guides: advice, not official "
+                           "(Help → About). Hover a badge or “Why?” for details.</span>")
+        head.setWordWrap(True)
+        grid.addWidget(head, 0, 0, 1, 5)
+        self.rows: dict[str, tuple[QLabel, QLabel, QLabel]] = {}
+        for row, c in enumerate(HIVE_COLORS, start=1):
+            status, badge, why = self._label(""), self._label(""), self._label("")
+            grid.addWidget(self._label(hive_chip_html(c)), row, 0)
+            grid.addWidget(status, row, 1)
+            grid.addWidget(badge, row, 2)
+            grid.addWidget(why, row, 3)
+            self.rows[c] = (status, badge, why)
+
+    @staticmethod
+    def _label(text: str) -> QLabel:
+        lab = QLabel(text)
+        lab.setTextFormat(Qt.RichText)
+        return lab
+
+    def show_sticker(self, s: dict, hive: str):
+        sources = s.get("hive_priority_source") if isinstance(s.get("hive_priority_source"), dict) else {}
+        for c, (status_lab, badge_lab, why_lab) in self.rows.items():
+            value = priority_value(s, c)
+            level = priority_level(s, c)
+            status = {True: "<b>Priority</b>", False: "Not a top priority",
+                      None: "<span style='color:#888'>No data for this hive colour</span>"}[value]
+            if level:
+                status += f" <span style='color:#888'>· {html.escape(level)}</span>"
+            if hive == c:
+                status += " &nbsp;<i>(your hive)</i>"
+            status_lab.setText(status)
+
+            src = priority_source_label(s, c)
+            if src == "Derived":
+                badge_lab.setText("<span style='background:#8a8a8a; color:#fff'>&nbsp;Derived&nbsp;</span>")
+                badge_lab.setToolTip(DERIVED_TOOLTIP)
+            elif src == "Community":
+                where = sources.get(c)
+                badge_lab.setText("<span style='background:#2e7d32; color:#fff'>&nbsp;Community&nbsp;</span>")
+                badge_lab.setToolTip(f"Rated by a community source: {where}." if where
+                                     else "Rated by a community source.")
+            else:
+                badge_lab.setText("")
+                badge_lab.setToolTip("")
+
+            why = priority_basis(s, c)
+            why_lab.setText("<span style='color:#5aa9ff'><u>Why?</u></span>" if why else "")
+            why_lab.setToolTip("\n".join(f"• {w}" for w in why))
+
+
 class DetailPanel(QWidget):
     stackedToggled = Signal(str, bool)
 
@@ -462,16 +573,24 @@ class DetailPanel(QWidget):
         head.addWidget(self.icon_label, 0, Qt.AlignTop)
         head.addLayout(head_text, 1)
 
-        self.body = QLabel()
-        self.body.setWordWrap(True)
-        self.body.setTextFormat(Qt.RichText)
-        self.body.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.body.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        def rich_label() -> QLabel:
+            lab = QLabel()
+            lab.setWordWrap(True)
+            lab.setTextFormat(Qt.RichText)
+            lab.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            lab.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+            return lab
+
+        self.body_top = rich_label()   # flavor text, boost, reward
+        self.prio = PriorityTable()    # one row per hive colour, with tooltips
+        self.body = rich_label()       # how to get it, tips, ...
 
         inner = QWidget()
         lay = QVBoxLayout(inner)
         lay.addLayout(head)
         lay.addWidget(self.details_box)
+        lay.addWidget(self.body_top)
+        lay.addWidget(self.prio)
         lay.addWidget(self.body)
         lay.addStretch(1)
         scroll = QScrollArea()
@@ -501,38 +620,24 @@ class DetailPanel(QWidget):
 
     # -- HTML -------------------------------------------------------------------
     def _priority_header(self, s) -> str:
-        hive = self.state.hive_color
+        hive, inc = self.state.hive_color, self.state.include_derived
         if hive == "all":
-            chips = " ".join(hive_chip_html(c, c[0].upper()) for c in priority_colours(s))
+            chips = " ".join(
+                (f"<span style='color:{HIVE_CHIP_COLORS[c][2] if c == 'white' else HIVE_CHIP_COLORS[c][0]};"
+                 f" font-weight:bold'>{c[0].upper()}~</span>") if priority_derived(s, c)
+                else hive_chip_html(c, c[0].upper())
+                for c in priority_colours(s, inc))
             return f"Priority for: {chips}" if chips else ""
-        if is_priority(s, hive):
+        if counts_as_priority(s, hive, inc):
             bg, fg = PRIORITY_BADGE
+            if priority_derived(s, hive):
+                return (f"<span style='color:#c99700; font-weight:bold'>{html.escape(PRIORITY_BADGE_TEXT_DERIVED)}"
+                        "</span> <span style='color:#888'>(Derived estimate)</span>")
             return (f"<span style='background:{bg}; color:{fg}; font-weight:bold'>"
                     f"&nbsp;{html.escape(PRIORITY_BADGE_TEXT)}&nbsp;</span>")
         if priority_value(s, hive) is None:
             return f"<span style='color:#888'>No data for {html.escape(hive_label(hive))} hives</span>"
         return ""
-
-    def _priority_section(self, s) -> str:
-        hive = self.state.hive_color
-        rows = []
-        for c in HIVE_COLORS:
-            mine = hive == c
-            status = html.escape(priority_status_text(s, c))
-            if priority_value(s, c) is True:
-                status = f"<b>{status}</b>"
-            elif priority_value(s, c) is None:
-                status = f"<span style='color:#888'>{status}</span>"
-            you = " &nbsp;<i>(your hive)</i>" if mine else ""
-            why = priority_basis(s, c)
-            why_html = (f"<br><span style='color:#888; font-size:9pt'>Why? {html.escape('; '.join(why))}</span>"
-                        if why else "")
-            rows.append(f"<tr><td valign='top'>{hive_chip_html(c)}</td>"
-                        f"<td valign='top'>{status}{you}{why_html}</td></tr>")
-        return ("<h3 style='margin-bottom:2px'>Hive priority</h3>"
-                "<p style='margin:0; color:#888; font-size:9pt'>Community-sourced advice, not official "
-                "(sources in Help → About).</p>"
-                f"<table cellspacing='0' cellpadding='3'>{''.join(rows)}</table>")
 
     def render(self):
         s = self.sticker
@@ -540,6 +645,8 @@ class DetailPanel(QWidget):
             self.icon_label.clear()
             self.title_label.setText("<h2>Select a sticker</h2>"
                                      "<p>Click any row on the left to see how to get it.</p>")
+            self.body_top.setText("")
+            self.prio.hide()
             self.body.setText("")
             return
 
@@ -556,19 +663,22 @@ class DetailPanel(QWidget):
             f"<p style='margin:4px 0'><span style='background:{bg}; color:{fg}; font-weight:bold'>"
             f"&nbsp;Tier {t if t is not None else '?'} · {esc(s.get('difficulty_label'))}&nbsp;</span>"
             f"&nbsp; <span style='color:#888'>rank #{esc(s.get('difficulty_rank'))}</span></p>"
-            + (f"<p style='margin:6px 0'>{prio}</p>" if prio else ""))
+            + (f"<p style='margin:6px 0'>{prio}</p>" if prio else "")
+            + (f"<p style='margin:6px 0'>{status_badge_html(s)}</p>" if status_badge_html(s) else ""))
 
-        h = [f"<p style='font-size:11pt'><i>“{esc(s.get('flavor_text'))}”</i></p>",
-             "<p>"
-             f"<b>Stack boost:</b> {esc(s.get('stack_boost'))} "
-             f"<span style='color:#888'>(boost type: {html.escape(pretty_stat(s.get('boost_stat')))})</span><br>"
-             f"<b>Stack reward:</b> {esc(s.get('stack_reward'))}</p>",
-             self._priority_section(s),
-             "<h3 style='margin-bottom:2px'>How to get it</h3>"]
+        self.body_top.setText(
+            f"<p style='font-size:11pt'><i>“{esc(s.get('flavor_text'))}”</i></p>"
+            "<p>"
+            f"<b>Stack boost:</b> {esc(s.get('stack_boost'))} "
+            f"<span style='color:#888'>(boost type: {html.escape(pretty_stat(s.get('boost_stat')))})</span><br>"
+            f"<b>Stack reward:</b> {esc(s.get('stack_reward'))}</p>")
+        self.prio.show_sticker(s, self.state.hive_color)
+        self.prio.show()
 
+        h = ["<h3 style='margin-bottom:2px'>How to get it</h3>"]
         methods = [m for m in (s.get("obtain_methods") or []) if isinstance(m, dict)]
-        if not methods:
-            h.append("<p>unknown</p>")
+        if not methods:  # never happens with v3 data; older data may lack the list
+            h.append(f"<p>{html.escape(easiest_method_text(s))}</p>")
         for m in methods:
             avail = str(m.get("availability") or "unknown")
             acol = AVAILABILITY_COLORS.get(avail, "#888888")
@@ -597,6 +707,9 @@ class DetailPanel(QWidget):
                 lines.append(f"<span style='color:#888; font-size:9pt'>{' · '.join(extra)}</span>")
             h.append("<p style='margin-top:8px'>" + "<br>".join(lines) + "</p>")
 
+        if s.get("source_note"):
+            h.append(f"<p style='color:#888'><i>{esc(s.get('source_note'))}</i></p>")
+
         eggs = s.get("printer_eggs")
         if isinstance(eggs, dict) and eggs:
             rows = "".join(f"<tr><td>{esc(egg)} Egg</td><td>{esc(o)}</td></tr>" for egg, o in eggs.items())
@@ -611,12 +724,12 @@ class DetailPanel(QWidget):
         h.append(f"<p><b>Tradeable:</b> {tr_txt}{note}</p>")
 
         if details:
-            em = s.get("easiest_method")
             ev = s.get("events")
             ev_txt = ", ".join(map(str, ev)) if isinstance(ev, list) and ev else None
             h.append("<p style='color:#888; font-size:9pt'>"
                      f"Difficulty score: {esc(s.get('difficulty_score'))} · "
-                     f"easiest method: {esc(em) if em else 'none currently available'}<br>"
+                     f"easiest method: {html.escape(easiest_method_text(s))}"
+                     f" (available now: {'yes' if method_is_available(s) else 'no'})<br>"
                      f"Boost stat key: {esc(s.get('boost_stat'))} · index order: {esc(s.get('index_order'))} · "
                      f"in-game position: {esc(s.get('in_game_index_position'))}<br>"
                      f"Wiki type: {esc(s.get('wiki_type'))} · events: {html.escape(txt(ev_txt))} · "
@@ -672,6 +785,9 @@ class MainWindow(QMainWindow):
         self.icons = IconCache()
         self.state = FilterState()
         self.state.hive_color = settings.hive_color or "all"
+        self.state.include_derived = settings.include_derived
+        self.state.show_secret = settings.show_secret
+        self.updates = UpdateManager(self, settings)
         self.model = StickerModel(self.icons, self.progress, self)
         self.model.stackedChanged.connect(self._after_toggle)
         self.data: StickerData | None = None
@@ -751,6 +867,9 @@ class MainWindow(QMainWindow):
         self.priority_box.setToolTip("Only stickers rated a priority for your hive colour (for All: any colour)")
         self.hide_limited_box = QCheckBox("Hide limited (tier 6)")
         self.show_secret_box = QCheckBox("Show secret stickers")
+        self.show_secret_box.setChecked(self.state.show_secret)
+        self.show_secret_box.setToolTip("Stickers that aren't in the in-game Sticker Index, such as the "
+                                        "Play Button (YouTube) sticker and the Gamer Chat Icon")
         clear_btn = QPushButton("Clear filters")
         clear_btn.clicked.connect(self.clear_filters)
         settings_btn = QPushButton("⚙ Settings")
@@ -873,6 +992,7 @@ class MainWindow(QMainWindow):
 
         m_help = mb.addMenu("&Help")
         self._action(m_help, "&What do these terms mean?", lambda: show_primer(self), "F1")
+        self._action(m_help, "Check for &updates…", lambda: self.updates.check(manual=True))
         self._action(m_help, "&About && credits", self.show_about)
 
     def _action(self, menu, text, slot, shortcut=None) -> QAction:
@@ -886,7 +1006,7 @@ class MainWindow(QMainWindow):
     # -- data loading --------------------------------------------------------------------
     def load_data(self, initial: bool = False) -> bool:
         try:
-            data, warnings = load_sticker_data()
+            data, warnings, outdated = load_sticker_data()
         except DataError as e:
             QMessageBox.critical(
                 self, APP_TITLE,
@@ -899,6 +1019,9 @@ class MainWindow(QMainWindow):
                 self, APP_TITLE,
                 "The stickers.json in the data folder next to the app couldn't be read, so the copy "
                 "built into the app is used instead.\n\n" + "\n\n".join(warnings))
+
+        if outdated is not None:
+            QTimer.singleShot(0, lambda o=outdated: self._offer_data_upgrade(o))
 
         msg = self.progress.load_or_seed(data) if initial else ""
         self.data = data
@@ -913,6 +1036,27 @@ class MainWindow(QMainWindow):
         self._refresh()
         self._show_detail(self.current_id if self.model.sticker(self.current_id) else None)
         return True
+
+    def _offer_data_upgrade(self, outdated):
+        """The external data folder holds an older schema: offer to replace it with the built-in copy."""
+        folder = outdated.path.parent
+        if QMessageBox.question(
+                self, "Sticker data update",
+                f"The data folder next to the app has older sticker data (schema {outdated.old_version}):\n"
+                f"{folder}\n\nThe app is using its newer built-in data (schema {outdated.new_version}) instead, "
+                "which fixes missing sources and missing hive priorities.\n\n"
+                "Replace the old files in that folder with the new data now? The old stickers.json is kept "
+                "as a backup. Your progress isn't affected.") != QMessageBox.Yes:
+            self.statusBar().showMessage("Old external data ignored; using the built-in data.", 6000)
+            return
+        try:
+            backup = folder / f"stickers.schema{outdated.old_version}.bak.json"
+            shutil.copy2(outdated.path, backup)
+            shutil.copytree(bundled_data_dir(), folder, dirs_exist_ok=True)
+        except OSError as e:
+            QMessageBox.critical(self, APP_TITLE, f"Couldn't update the data folder:\n{e}")
+            return
+        self.reload_data()
 
     def reload_data(self):
         if self.load_data(initial=False):
@@ -957,12 +1101,16 @@ class MainWindow(QMainWindow):
             v.viewport().update()
 
     def open_settings(self):
-        dlg = SettingsDialog(self.state.hive_color, self.settings.dark_mode, self)
+        dlg = SettingsDialog(self.state.hive_color, self.settings.dark_mode, self.settings.include_derived,
+                             self.settings.check_updates, self)
         if dlg.exec():
-            hive, dark = dlg.values()
+            hive, dark, include_derived, check_updates = dlg.values()
             if dark != self.settings.dark_mode:
                 self.dark_action.setChecked(dark)
                 self.toggle_dark(dark)
+            self.settings.check_updates = check_updates
+            self.settings.include_derived = include_derived
+            self.state.include_derived = include_derived
             self.set_hive(hive)
 
     # -- filters ---------------------------------------------------------------------------
@@ -975,6 +1123,8 @@ class MainWindow(QMainWindow):
         st.priority_only = self.priority_box.isChecked()
         st.hide_limited = self.hide_limited_box.isChecked()
         st.show_secret = self.show_secret_box.isChecked()
+        if st.show_secret != self.settings.show_secret:
+            self.settings.show_secret = st.show_secret
         st.sort_key = SORT_MODES[max(self.sort_combo.currentIndex(), 0)][1]
         self._refresh()
 
@@ -984,8 +1134,9 @@ class MainWindow(QMainWindow):
         self.search.clear()
         for combo in (self.category_combo, self.subgroup_combo, self.tier_combo, self.sort_combo):
             combo.setCurrentIndex(0)
-        for box in (self.priority_box, self.hide_limited_box, self.show_secret_box):
+        for box in (self.priority_box, self.hide_limited_box):
             box.setChecked(False)
+        self.show_secret_box.setChecked(True)  # default: list them
         for w in self._filter_widgets:
             w.blockSignals(False)
         self._on_filters_changed()
@@ -1020,13 +1171,19 @@ class MainWindow(QMainWindow):
             parts.append(f"<b>{html.escape(category_label(cat))}</b> {frac}")
         secret = [s for s in d.stickers if not is_indexed(s)]
         secret_done = sum(1 for s in secret if self.progress.is_stacked(s["id"]))
-        if secret_done:
-            parts.append(f"<span style='color:#888'>Secret {secret_done}/{len(secret)}</span>")
+        if secret and (self.state.show_secret or secret_done):
+            frac = f"{secret_done}/{len(secret)}"
+            if secret_done == len(secret):
+                frac = f"<span style='color:#2e9d43'>{frac} ✔</span>"
+            parts.append(f"<b>Secret</b> {frac}")
 
         hive = self.state.hive_color
-        prio = [s for s in d.stickers if is_indexed(s) and is_priority(s, hive)]
+        prio = [s for s in d.stickers if (is_indexed(s) or self.state.show_secret)
+                and is_priority(s, hive, self.state.include_derived)]
         prio_done = sum(1 for s in prio if self.progress.is_stacked(s["id"]))
         who = "any hive" if hive == "all" else f"{hive_label(hive)} hive"
+        if not self.state.include_derived:
+            who += ", community-rated only"
         bg, fg = PRIORITY_BADGE
         parts.append(f"<span style='background:{bg}; color:{fg}'>&nbsp;★ Priority stickers ({who}): "
                      f"{prio_done}/{len(prio)} done&nbsp;</span>")
@@ -1209,4 +1366,5 @@ def main() -> int:
         return 1
     win.show()
     QTimer.singleShot(0, win.first_run_if_needed)
+    QTimer.singleShot(2000, win.updates.check_on_startup)
     return app.exec()

@@ -14,7 +14,7 @@ A short guide to Bee Swarm Simulator stickers and to everything this app shows.
 - **Cub Skins**: skins for the **Cub Buddy**, a pet bear cub that follows you.
 - **Vouchers**: sticker-items you redeem for a perk. A voucher has to be redeemed before it can be stacked.
 
-**Sticker Index**: the in-game list of every sticker. Stacked ones show a green check. Two **secret** stickers (Play Button, Gamer Chat Icon) don't appear in it; this app hides them unless you tick *Show secret stickers*.
+**Sticker Index**: the in-game list of every sticker. Stacked ones show a green check. Two **secret** stickers, the YouTube **Play Button** and the **Gamer Chat Icon**, don't appear in it. They're giveaway-only, but you can still stack them, so this app lists them (marked *secret*). Untick *Show secret stickers* to hide them.
 
 ## The Sticker Stack (what "Done" means)
 
@@ -50,13 +50,12 @@ Players build a swarm mostly of one colour, **Red**, **Blue** or **White** (colo
 
 Pick your colour in the toolbar (**Hive**) or in **Settings**. Stickers the community rates highly for your colour get a **★ Priority for your hive** badge. With **All** you see small **R / B / W** chips instead.
 
-In the detail pane, each colour shows one of:
+In the detail pane, each colour shows **Priority** (rated Highest or High) or **Not a top priority** (not the same as useless), the rating itself (Highest, High, In Between, Low, Lowest, Not Helpful, Optional) and a badge:
 
-- **Priority**: rated Highest or High by the community guides.
-- **Not a top priority**: the guides cover it but don't rate it highly. That isn't the same as useless.
-- **No data for this hive colour**: the guides don't cover it for that colour.
+- **Community**: rated by a community guide.
+- **Derived**: no guide rates this sticker for that colour, so the rating is an **estimate** based on how the same boost is rated for similar stickers. In the list, derived priorities have an outlined badge with a `~`.
 
-The raw rating (Highest, High, In Between, Low, Lowest, Not Helpful, Optional) and a "Why?" note are shown when available. These ratings are **community advice, not official**; see *Help → About & credits* for the sources.
+Hover **Why?** to see the reasoning. You can leave derived priorities out of the badges, the *Priority only* filter, the *Priority first* sort and the counter: **Settings → Include derived (estimated) priorities**. All of these ratings are **community advice, not official**; see *Help → About & credits* for the sources.
 
 ## Reading the detail pane
 
@@ -64,6 +63,7 @@ The raw rating (Highest, High, In Between, Low, Lowest, Not Helpful, Optional) a
 - **How to get it**: every known obtain method, each with:
   - **Odds**: the wiki's wording, plus a percentage and "1 in N" when an exact number is known.
   - **Availability**: `available` (works now), `seasonal` (only during Beesmas), `ended` (a past bundle, quest or catalog), `exclusive` (giveaways only), or `bundle_unknown`.
+- Stickers with no way to get them right now get a badge under the name: **Seasonal** (event only, not live), **Ended** (source ended, trade only) or **Exclusive** (giveaway only). Their known sources are still listed, followed by a short note.
   - **Notes**: extra remarks about the method.
 - **Sticker Printer odds**: the chance per egg type, when the printer can produce it.
 - **≈x% per quest at rank 200**: the chance per Sticker-Seeker quest at quest rank 200.

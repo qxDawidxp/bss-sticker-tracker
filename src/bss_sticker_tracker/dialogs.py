@@ -35,6 +35,11 @@ CC_BY_SA_URL = "https://creativecommons.org/licenses/by-sa/3.0/"
 PRIORITY_SHEET_URL = "https://docs.google.com/spreadsheets/d/18aFwINBhPip9QwW8vT5Wm_VQKFQQ5ipjL7N-68lXjzc"
 BLUE_SHEET_URL = "https://docs.google.com/spreadsheets/d/1wmk66W3HmubRozLEEcPiQ4A3bSui6S25bommqqKtlQA"
 
+DERIVED_TOOLTIP_SETTINGS = (
+    "Derived priorities are estimates: no community guide rates the sticker for that hive colour, so the "
+    "value is worked out from how the same boost is rated for similar stickers. When this is off they "
+    "get no badge and don't count for the Priority only filter, the Priority first sort or the counter.")
+
 HIVE_DESCRIPTIONS = {
     "red": "Red hive",
     "blue": "Blue hive",
@@ -156,7 +161,8 @@ class WelcomeDialog(QDialog):
 # ---------------------------------------------------------------------------
 
 class SettingsDialog(QDialog):
-    def __init__(self, hive: str, dark: bool, parent=None):
+    def __init__(self, hive: str, dark: bool, include_derived: bool = True, check_updates: bool = True,
+                 parent=None):
         super().__init__(parent)
         self.setWindowTitle("Settings")
         self.hive_combo = QComboBox()
@@ -165,12 +171,21 @@ class SettingsDialog(QDialog):
         self.hive_combo.setCurrentIndex(max(self.hive_combo.findData(hive), 0))
         self.dark_box = QCheckBox("Dark mode")
         self.dark_box.setChecked(dark)
+        self.derived_box = QCheckBox("Include derived (estimated) priorities")
+        self.derived_box.setChecked(include_derived)
+        self.derived_box.setToolTip(DERIVED_TOOLTIP_SETTINGS)
+        self.updates_box = QCheckBox("Check GitHub for a new version at startup")
+        self.updates_box.setChecked(check_updates)
 
         form = QFormLayout()
         form.addRow("Hive colour:", self.hive_combo)
+        form.addRow("", self.derived_box)
         form.addRow("", self.dark_box)
+        form.addRow("", self.updates_box)
         hint = QLabel("The hive colour controls the “Priority for your hive” badges, the "
-                      "<i>Priority only</i> filter and the <i>Priority first</i> sort.")
+                      "<i>Priority only</i> filter, the <i>Priority first</i> sort and the priority counter. "
+                      "<b>Derived</b> priorities are estimates for stickers no community guide rates for "
+                      "that colour; untick the box to ignore them everywhere.")
         hint.setWordWrap(True)
         hint.setStyleSheet("color: #888;")
 
@@ -183,8 +198,9 @@ class SettingsDialog(QDialog):
         lay.addWidget(buttons)
         self.setMinimumWidth(420)
 
-    def values(self) -> tuple[str, bool]:
-        return self.hive_combo.currentData(), self.dark_box.isChecked()
+    def values(self) -> tuple[str, bool, bool, bool]:
+        return (self.hive_combo.currentData(), self.dark_box.isChecked(),
+                self.derived_box.isChecked(), self.updates_box.isChecked())
 
 
 # ---------------------------------------------------------------------------
@@ -222,13 +238,16 @@ index order) is derived from the {link(WIKI_URL, "Bee Swarm Simulator Wiki on Fa
 {link(CC_BY_SA_URL, "CC BY-SA 3.0")}. It was restructured, normalized and scored for this app, and the
 derived data is shared under the same licence (see <i>DATA_LICENSE.md</i> in the data folder).</p>
 
-<p><b>Hive priority</b> flags are <b>community-sourced advice, not official</b>. They summarise the ratings in:</p>
+<p><b>Hive priorities</b> come from <b>community guides</b> and are <b>advice, not official</b>:</p>
 <ul>
 <li>the community {link(PRIORITY_SHEET_URL, "“Sticker Priority Guide (for all Hives)”")} Google Sheet
-(Blue, White and Red tabs, linked from the <i>Definitive Blue Hive Guide</i>)</li>
-<li>the <i>HeroBSS Red Boost Guide</i> stat list (red hives)</li>
-<li>blue-hive cross-check: {link(BLUE_SHEET_URL, "“Sticker Stack Priority for Blue Hives”")} by baspas and pinecheese</li>
+(Blue, White and Red tabs, linked from the <i>Definitive Blue Hive Guide</i>), marked <b>Community</b></li>
+<li>the <i>HeroBSS Red Boost Guide</i> stat list (red hives), also marked <b>Community</b></li>
+<li>a blue-hive cross-check: {link(BLUE_SHEET_URL, "“Sticker Stack Priority for Blue Hives”")} by baspas and pinecheese</li>
 </ul>
+<p>Values marked <b>Derived</b> (outlined badge, “~”) are <b>estimates</b> made for this data set where no guide
+rates a sticker for that colour, based on how the same boost is rated for similar stickers. They are
+not community-rated and not official advice. You can hide them in Settings.</p>
 <p>These ratings are the original authors' work; the app only shows a summary of them. Authors who want
 their information changed or removed can {link(REPO_URL + "/issues", "open an issue")}.</p>
 
