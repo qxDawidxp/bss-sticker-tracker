@@ -21,7 +21,7 @@ def sticker(sid, **kw):
 def test_loads_real_data():
     data, warnings, outdated = core.load_sticker_data()
     assert len(data.stickers) == 291 and not warnings and outdated is None
-    assert data.schema_version == 3
+    assert data.schema_version == (3, 3, 0) and data.schema_text == "3.3"
 
 
 def test_tolerates_extra_and_missing_fields(tmp_path):
@@ -116,7 +116,7 @@ def test_old_external_schema_uses_newer_bundled(tmp_path, monkeypatch):
     monkeypatch.setattr(core, "bundled_data_dir", lambda: bundled)
     data, warnings, outdated = core.load_sticker_data()
     assert data.dir == bundled and not warnings
-    assert outdated is not None and outdated.old_version == 2 and outdated.new_version == 3
+    assert outdated is not None and outdated.old_version == "2" and outdated.new_version == "3"
 
 
 def test_current_external_schema_wins(tmp_path, monkeypatch):
@@ -170,3 +170,50 @@ def test_settings_flags_default_on(tmp_path):
     s.skipped_version = "9.9.9"
     s2 = core.Settings(tmp_path / "settings.json")
     assert s2.include_derived is False and s2.skipped_version == "9.9.9" and s2.check_updates
+
+
+def test_schema_version_is_lenient(tmp_path, monkeypatch):
+    assert core.parse_schema_version(3) == (3, 0, 0)
+    assert core.parse_schema_version("3.3") == (3, 3, 0)
+    assert core.parse_schema_version(3.1) == (3, 1, 0)
+    assert core.parse_schema_version("v3.1") == (3, 1, 0)
+    assert core.parse_schema_version(None) == (0, 0, 0)
+    assert core.parse_schema_version("weird") == (0, 0, 0)
+    assert core.parse_schema_version("3.3") > core.parse_schema_version(3)
+    ext, bundled = tmp_path / "ext", tmp_path / "bundled"
+    write_data(ext, [sticker("old")], meta={"schema_version": 3})
+    write_data(bundled, [sticker("new")], meta={"schema_version": "3.3"})
+    monkeypatch.setattr(core, "external_data_dir", lambda: ext)
+    monkeypatch.setattr(core, "bundled_data_dir", lambda: bundled)
+    data, _, outdated = core.load_sticker_data()
+    assert data.dir == bundled and outdated.old_version == "3" and outdated.new_version == "3.3"
+
+
+def test_playstyle_label_counts_as_estimate():
+    s = sticker("p", hive_priority={"red": True, "blue": True, "white": True},
+                hive_priority_source={"red": "playstyle review", "blue": "community sheet", "white": "derived"})
+    assert core.priority_source_label(s, "red") == "Playstyle"
+    assert core.priority_source_label(s, "blue") == "Community"
+    assert core.priority_source_label(s, "white") == "Derived"
+    assert core.priority_colours(s, include_derived=False) == ["blue"]
+
+
+def test_progress_totals_include_secret():
+    data, _, _ = core.load_sticker_data()
+    stacked = {"play_button"}
+    rows, done, total = core.progress_totals(data, stacked.__contains__, include_secret=True)
+    hive = next(r for r in rows if r.category == "hive_sticker")
+    assert (hive.done, hive.total, hive.secret_done, hive.secret_total) == (1, 261, 1, 2)
+    assert (done, total) == (1, 291)
+    rows, done, total = core.progress_totals(data, stacked.__contains__, include_secret=False)
+    hive = next(r for r in rows if r.category == "hive_sticker")
+    assert (hive.total, done, total) == (259, 0, 289)
+
+
+def test_utf8_bom_files_load(tmp_path):
+    (tmp_path / "stickers.json").write_text(json.dumps({"stickers": [sticker("a")]}), encoding="utf-8-sig")
+    assert core.StickerData(tmp_path / "stickers.json").by_id["a"]
+    (tmp_path / "progress.json").write_text(json.dumps({"stacked": {"a": True}}), encoding="utf-8-sig")
+    p = core.ProgressStore(tmp_path / "progress.json")
+    p.load_or_seed(None)
+    assert p.is_stacked("a")

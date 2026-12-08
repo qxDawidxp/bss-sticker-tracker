@@ -53,9 +53,10 @@ Pick your colour in the toolbar (**Hive**) or in **Settings**. Stickers the comm
 In the detail pane, each colour shows **Priority** (rated Highest or High) or **Not a top priority** (not the same as useless), the rating itself (Highest, High, In Between, Low, Lowest, Not Helpful, Optional) and a badge:
 
 - **Community**: rated by a community guide.
-- **Derived**: no guide rates this sticker for that colour, so the rating is an **estimate** based on how the same boost is rated for similar stickers. In the list, derived priorities have an outlined badge with a `~`.
+- **Playstyle**: the community sheet doesn't rate this sticker for that colour, so it's rated by what that hive colour's bees and boosts actually use (goo and honey tokens favour white, flames and crit favour red, bubbles and hive conversion favour blue). It's an **estimate**. In the list, these priorities have an outlined badge with a `~`.
+- **Derived** (older data only): an estimate based on how the same boost is rated for similar stickers.
 
-Hover **Why?** to see the reasoning. You can leave derived priorities out of the badges, the *Priority only* filter, the *Priority first* sort and the counter: **Settings → Include derived (estimated) priorities**. All of these ratings are **community advice, not official**; see *Help → About & credits* for the sources.
+Hover **Why?** to see the reasoning. You can leave Playstyle and Derived priorities out of the badges, the *Priority only* filter, the *Priority first* sort and the counter: **Settings → Include derived (estimated) priorities**. All of these ratings are **community advice, not official**; see *Help → About & credits* for the sources.
 
 ## Reading the detail pane
 

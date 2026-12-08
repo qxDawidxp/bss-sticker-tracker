@@ -36,9 +36,10 @@ PRIORITY_SHEET_URL = "https://docs.google.com/spreadsheets/d/18aFwINBhPip9QwW8vT
 BLUE_SHEET_URL = "https://docs.google.com/spreadsheets/d/1wmk66W3HmubRozLEEcPiQ4A3bSui6S25bommqqKtlQA"
 
 DERIVED_TOOLTIP_SETTINGS = (
-    "Derived priorities are estimates: no community guide rates the sticker for that hive colour, so the "
-    "value is worked out from how the same boost is rated for similar stickers. When this is off they "
-    "get no badge and don't count for the Priority only filter, the Priority first sort or the counter.")
+    "Playstyle and Derived priorities are not rated by the community sheet: Playstyle ratings come from "
+    "what each hive colour's bees and boosts actually use, Derived ones from how the same boost is rated "
+    "for similar stickers. When this is off they get no badge and don't count for the Priority only "
+    "filter, the Priority first sort or the counter.")
 
 HIVE_DESCRIPTIONS = {
     "red": "Red hive",
@@ -184,8 +185,8 @@ class SettingsDialog(QDialog):
         form.addRow("", self.updates_box)
         hint = QLabel("The hive colour controls the “Priority for your hive” badges, the "
                       "<i>Priority only</i> filter, the <i>Priority first</i> sort and the priority counter. "
-                      "<b>Derived</b> priorities are estimates for stickers no community guide rates for "
-                      "that colour; untick the box to ignore them everywhere.")
+                      "<b>Playstyle</b> and <b>Derived</b> priorities are estimates for stickers the community "
+                      "sheet doesn't rate for that colour; untick the box to ignore them everywhere.")
         hint.setWordWrap(True)
         hint.setStyleSheet("color: #888;")
 
@@ -245,9 +246,11 @@ derived data is shared under the same licence (see <i>DATA_LICENSE.md</i> in the
 <li>the <i>HeroBSS Red Boost Guide</i> stat list (red hives), also marked <b>Community</b></li>
 <li>a blue-hive cross-check: {link(BLUE_SHEET_URL, "“Sticker Stack Priority for Blue Hives”")} by baspas and pinecheese</li>
 </ul>
-<p>Values marked <b>Derived</b> (outlined badge, “~”) are <b>estimates</b> made for this data set where no guide
-rates a sticker for that colour, based on how the same boost is rated for similar stickers. They are
-not community-rated and not official advice. You can hide them in Settings.</p>
+<p>Values marked <b>Playstyle</b> or <b>Derived</b> (outlined badge, “~”) are <b>estimates</b> made for this data set
+where the community sheet doesn't rate a sticker for that colour. <b>Playstyle</b> ratings follow what that hive
+colour's bees and boosts actually use (for example goo and honey tokens favour white, flames and crit favour red,
+bubbles and hive conversion favour blue); <b>Derived</b> ones follow how the same boost is rated for similar
+stickers. They are not community-rated and not official advice. You can hide them in Settings.</p>
 <p>These ratings are the original authors' work; the app only shows a summary of them. Authors who want
 their information changed or removed can {link(REPO_URL + "/issues", "open an issue")}.</p>
 

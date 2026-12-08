@@ -73,6 +73,7 @@ from .core import (
     PRIORITY_BADGE_TEXT,
     PRIORITY_BADGE_TEXT_DERIVED,
     DERIVED_TOOLTIP,
+    PLAYSTYLE_TOOLTIP,
     SOURCE_STATUS_LABELS,
     SORT_MODES,
     TIER_COLORS,
@@ -101,6 +102,7 @@ from .core import (
     num,
     pretty,
     pretty_stat,
+    progress_totals,
     priority_basis,
     priority_colours,
     priority_derived,
@@ -218,7 +220,7 @@ def priority_tooltip(s) -> str:
         src = priority_source_label(s, c)
         lines.append(f"{c.title()} hive: {priority_status_text(s, c)}" + (f" [{src}]" if src else ""))
     if any(priority_derived(s, c) for c in HIVE_COLORS):
-        lines.append("~ / outlined = Derived: an estimate, not rated by a community guide.")
+        lines.append("~ / outlined = Playstyle or Derived: not rated by the community sheet.")
     return "\n".join(lines)
 
 
@@ -522,7 +524,10 @@ class PriorityTable(QWidget):
             status_lab.setText(status)
 
             src = priority_source_label(s, c)
-            if src == "Derived":
+            if src == "Playstyle":
+                badge_lab.setText("<span style='background:#8a8a8a; color:#fff'>&nbsp;Playstyle&nbsp;</span>")
+                badge_lab.setToolTip(PLAYSTYLE_TOOLTIP)
+            elif src == "Derived":
                 badge_lab.setText("<span style='background:#8a8a8a; color:#fff'>&nbsp;Derived&nbsp;</span>")
                 badge_lab.setToolTip(DERIVED_TOOLTIP)
             elif src == "Community":
@@ -1159,23 +1164,15 @@ class MainWindow(QMainWindow):
 
     def _update_counts(self):
         d = self.data
-        parts, total, done = [], 0, 0
-        for cat in d.categories:
-            items = [s for s in d.stickers if s.get("category") == cat and is_indexed(s)]
-            n_done = sum(1 for s in items if self.progress.is_stacked(s["id"]))
-            total += len(items)
-            done += n_done
-            frac = f"{n_done}/{len(items)}"
-            if items and n_done == len(items):
+        parts = []
+        rows, done, total = progress_totals(d, self.progress.is_stacked, self.state.show_secret)
+        for r in rows:
+            frac = f"{r.done}/{r.total}"
+            if r.complete:
                 frac = f"<span style='color:#2e9d43'>{frac} ✔</span>"
-            parts.append(f"<b>{html.escape(category_label(cat))}</b> {frac}")
-        secret = [s for s in d.stickers if not is_indexed(s)]
-        secret_done = sum(1 for s in secret if self.progress.is_stacked(s["id"]))
-        if secret and (self.state.show_secret or secret_done):
-            frac = f"{secret_done}/{len(secret)}"
-            if secret_done == len(secret):
-                frac = f"<span style='color:#2e9d43'>{frac} ✔</span>"
-            parts.append(f"<b>Secret</b> {frac}")
+            extra = (f" <span style='color:#888'>(incl. {r.secret_done}/{r.secret_total} secret)</span>"
+                     if r.secret_total else "")
+            parts.append(f"<b>{html.escape(category_label(r.category))}</b> {frac}{extra}")
 
         hive = self.state.hive_color
         prio = [s for s in d.stickers if (is_indexed(s) or self.state.show_secret)
@@ -1189,6 +1186,12 @@ class MainWindow(QMainWindow):
                      f"{prio_done}/{len(prio)} done&nbsp;</span>")
 
         self.counts_label.setText(" &nbsp;·&nbsp; ".join(parts))
+        secret_note = ("The 2 secret stickers (Play Button, Gamer Chat Icon) aren't in the in-game Sticker "
+                       "Index, but they can be stacked, so they count here. Untick “Show secret stickers” "
+                       "to leave them out." if self.state.show_secret else
+                       "Secret stickers are left out (tick “Show secret stickers” to count them).")
+        self.counts_label.setToolTip(secret_note)
+        self.overall_bar.setToolTip(secret_note)
         self.overall_bar.setMaximum(max(total, 1))
         self.overall_bar.setValue(done)
 
@@ -1251,7 +1254,7 @@ class MainWindow(QMainWindow):
         if not path:
             return
         try:
-            stacked = ProgressStore.parse(json.loads(Path(path).read_text(encoding="utf-8")))
+            stacked = ProgressStore.parse(json.loads(Path(path).read_text(encoding="utf-8-sig")))
         except Exception as e:
             QMessageBox.critical(self, "Import progress", f"That file isn't a valid progress file:\n\n{e}")
             return

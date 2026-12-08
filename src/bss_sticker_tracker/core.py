@@ -141,6 +141,8 @@ HIVE_CHIP_COLORS = {  # colour -> (background, text, border)
 PRIORITY_BADGE = ("#f5b800", "#000000")
 PRIORITY_BADGE_TEXT = "★ Priority for your hive"
 PRIORITY_BADGE_TEXT_DERIVED = "☆ Priority for your hive ~"  # outlined: an estimate, not community-rated
+PLAYSTYLE_TOOLTIP = ("Rated by what this hive colour's bees and boosts actually use, not by the "
+                     "community sheet.")
 DERIVED_TOOLTIP = ("No community guide rates this sticker for this hive colour. This is an estimate based "
                    "on how the same boost is rated for similar stickers.")
 
@@ -306,12 +308,15 @@ def priority_source(sticker, colour: str) -> str | None:
     return str(v) if v else None
 
 
+ESTIMATE_SOURCES = ("derived", "playstyle review")  # not rated by a community guide
+
+
 def priority_derived(sticker, colour: str) -> bool:
-    """True when the value is an estimate ('derived'), not rated by a community source."""
+    """True when the value is an estimate ('derived' or 'playstyle review'), not community-rated."""
     v = _colour_field(sticker, "hive_priority_derived", colour)
     if isinstance(v, bool):
         return v
-    return priority_source(sticker, colour) == "derived"
+    return priority_source(sticker, colour) in ESTIMATE_SOURCES
 
 
 def counts_as_priority(sticker, colour: str, include_derived: bool = True) -> bool:
@@ -333,9 +338,11 @@ def is_priority(sticker, choice: str, include_derived: bool = True) -> bool:
 
 
 def priority_source_label(sticker, colour: str) -> str:
-    """'Derived' or 'Community' (empty when the data has no value for this colour)."""
+    """'Community', 'Playstyle' or 'Derived' (empty when the data has no value for this colour)."""
     if priority_value(sticker, colour) is None:
         return ""
+    if priority_source(sticker, colour) == "playstyle review":
+        return "Playstyle"
     return "Derived" if priority_derived(sticker, colour) else "Community"
 
 
@@ -362,7 +369,7 @@ class StickerData:
         self.dir = self.path.parent
         self.source = source  # "external" or "bundled"
         try:
-            raw = json.loads(self.path.read_text(encoding="utf-8"))
+            raw = json.loads(self.path.read_text(encoding="utf-8-sig"))
         except json.JSONDecodeError as e:
             raise DataError(f"{self.path.name} is not valid JSON (line {e.lineno}, column {e.colno}): {e.msg}")
 
@@ -408,25 +415,34 @@ class StickerData:
         self.sub_groups = sorted({s.get("sub_group") for s in self.stickers if s.get("sub_group")}, key=pretty)
 
     @property
-    def schema_version(self) -> int:
-        try:
-            return int(self.meta.get("schema_version"))
-        except (TypeError, ValueError):
-            return 0
+    def schema_version(self) -> tuple[int, int, int]:
+        """meta.schema_version as a comparable tuple: 3 -> (3, 0, 0), "3.3" -> (3, 3, 0); junk -> (0, 0, 0)."""
+        return parse_schema_version(self.meta.get("schema_version"))
+
+    @property
+    def schema_text(self) -> str:
+        return txt(self.meta.get("schema_version"))
 
     @property
     def version_text(self) -> str:
-        return f"generated {txt(self.meta.get('generated'))}, schema version {txt(self.meta.get('schema_version'))}"
+        return f"generated {txt(self.meta.get('generated'))}, schema version {self.schema_text}"
 
 
-# Data older than this lacks source_status / derived priorities and showed "source not found".
-MIN_SCHEMA_VERSION = 3
+def parse_schema_version(value) -> tuple[int, int, int]:
+    """Lenient: accepts 3, 3.3, "3.3", "v3.1"; anything unreadable counts as (0, 0, 0)."""
+    parts = []
+    for piece in str(value if value is not None else "").strip().lstrip("vV").split(".")[:3]:
+        digits = "".join(ch for ch in piece if ch.isdigit())
+        if not digits:
+            break
+        parts.append(int(digits))
+    return tuple((parts + [0, 0, 0])[:3])
 
 
 class OutdatedData:
     """An external stickers.json that was skipped because the built-in copy is newer."""
 
-    def __init__(self, path: Path, old_version: int, new_version: int):
+    def __init__(self, path: Path, old_version: str, new_version: str):
         self.path, self.old_version, self.new_version = Path(path), old_version, new_version
 
 
@@ -434,8 +450,8 @@ def load_sticker_data() -> tuple[StickerData, list[str], OutdatedData | None]:
     """Load data/stickers.json: external folder first, bundled copy as fallback.
 
     Returns (data, warnings, outdated). Warnings describe a broken external file that was
-    skipped. ``outdated`` is set when an external file with an old schema (below
-    MIN_SCHEMA_VERSION and below the built-in copy) was skipped in favour of the built-in data.
+    skipped. ``outdated`` is set when the external file has an older schema version than the
+    built-in copy: the built-in data is used then, and the app offers to update the folder.
     Raises DataError if no usable file exists.
     """
     warnings: list[str] = []
@@ -445,24 +461,18 @@ def load_sticker_data() -> tuple[StickerData, list[str], OutdatedData | None]:
         p = d / "stickers.json"
         if not p.is_file():
             continue
-        source = "bundled" if is_frozen() and os.path.normcase(str(d.resolve())) == \
-            os.path.normcase(str(bundled.resolve())) else "external"
+        same = os.path.normcase(str(d.resolve())) == os.path.normcase(str(bundled.resolve()))
+        source = "bundled" if is_frozen() and same else "external"
         try:
             loaded.append(StickerData(p, source))
         except (DataError, OSError, UnicodeDecodeError) as e:
             warnings.append(f"{p}: {e}")
-            continue
-        first = loaded[0]
-        if first.schema_version >= MIN_SCHEMA_VERSION:
-            return first, warnings, None
-        if len(loaded) > 1:  # old external file: prefer a newer built-in copy
-            newer = loaded[-1]
-            if newer.schema_version > first.schema_version:
-                return newer, warnings, OutdatedData(first.path, first.schema_version, newer.schema_version)
-            return first, warnings, None
-    if loaded:
-        return loaded[0], warnings, None  # only old data available: still usable (defensive fallbacks)
-    raise DataError("\n".join(warnings) or "stickers.json was not found in a data folder.")
+    if not loaded:
+        raise DataError("\n".join(warnings) or "stickers.json was not found in a data folder.")
+    first, last = loaded[0], loaded[-1]
+    if last is not first and last.schema_version > first.schema_version:
+        return last, warnings, OutdatedData(first.path, first.schema_text, last.schema_text)
+    return first, warnings, None
 
 
 def find_data_file(name: str, first: Path | None = None) -> Path | None:
@@ -557,6 +567,38 @@ class FilterState:
 PROGRESS_VERSION = 1
 
 
+class CategoryCount:
+    def __init__(self, category: str):
+        self.category = category
+        self.done = self.total = self.secret_done = self.secret_total = 0
+
+    @property
+    def complete(self) -> bool:
+        return self.total > 0 and self.done == self.total
+
+
+def progress_totals(data: StickerData, is_stacked, include_secret: bool = True):
+    """Per-category stacked counts plus the overall (done, total).
+
+    With ``include_secret`` the secret stickers (not in the in-game index) count in their own
+    category and in the overall total, e.g. Hive Stickers x/261 and x/291 overall.
+    """
+    rows = {c: CategoryCount(c) for c in data.categories}
+    for s in data.stickers:
+        secret = not is_indexed(s)
+        if secret and not include_secret:
+            continue
+        row = rows[s.get("category")]
+        stacked = bool(is_stacked(s["id"]))
+        row.total += 1
+        row.done += stacked
+        if secret:
+            row.secret_total += 1
+            row.secret_done += stacked
+    rows = [r for r in rows.values() if r.total]
+    return rows, sum(r.done for r in rows), sum(r.total for r in rows)
+
+
 class ProgressStore:
     """Which sticker ids are stacked. Format: {"version":1,"stacked":{id:true},"updated":ISO}.
 
@@ -572,7 +614,7 @@ class ProgressStore:
         """Load the progress file, or seed it on first run. Returns a status message."""
         if self.path.is_file():
             try:
-                self.stacked = self.parse(json.loads(self.path.read_text(encoding="utf-8")))
+                self.stacked = self.parse(json.loads(self.path.read_text(encoding="utf-8-sig")))
                 return f"{self.count()} stacked"
             except Exception as e:  # unreadable: keep a copy, then start fresh
                 backup = self.path.with_name(
@@ -589,7 +631,7 @@ class ProgressStore:
         initial = find_data_file("progress_initial.json", data.dir)
         if initial is not None:
             try:
-                self.stacked = self.parse(json.loads(initial.read_text(encoding="utf-8")))
+                self.stacked = self.parse(json.loads(initial.read_text(encoding="utf-8-sig")))
                 self.save()
                 return f"progress started from {initial.name} ({self.count()} stacked)"
             except Exception:
@@ -663,7 +705,7 @@ class Settings:
     def __init__(self, path: Path):
         self.path = Path(path)
         try:
-            obj = json.loads(self.path.read_text(encoding="utf-8"))
+            obj = json.loads(self.path.read_text(encoding="utf-8-sig"))
             self.values = obj if isinstance(obj, dict) else {}
         except Exception:
             self.values = {}

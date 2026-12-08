@@ -1,4 +1,4 @@
-# `stickers.json` data schema (version 3)
+# `stickers.json` data schema (version 3.3)
 
 The app reads everything about stickers from `data/stickers.json`. Nothing about stickers is hard-coded, so you can fix or extend the data by editing this file.
 
@@ -12,7 +12,7 @@ Top level:
 
 | Field | Meaning |
 |---|---|
-| `title`, `generated`, `schema_version` | Data set name, snapshot date and schema version (shown in Help → About) |
+| `title`, `generated`, `schema_version` | Data set name, snapshot date and schema version (shown in Help → About). The version may be a number (`3`) or a string (`"3.3"`); the app compares it leniently |
 | `sources` | List of source descriptions |
 | `in_game_counts` | Reference totals from the game |
 | `difficulty_tiers` | Tier number → name (`"1": "Easy"` … `"6": "Limited / event-only / exclusive"`) |
@@ -51,8 +51,8 @@ Top level:
 | `tips` | string | 1–3 sentences of practical, hive-neutral advice |
 | `hive_priority` | object | `{red, blue, white}`, each `true` / `false` (never null since schema 3) |
 | `hive_priority_level` | object | `{red, blue, white}`: Highest, High, In Between, Low, Lowest, Not Helpful or Optional |
-| `hive_priority_source` | object | `{red, blue, white}`: `community sheet`, `community sheet note`, `HeroBSS stat list` or `derived` |
-| `hive_priority_derived` | object | `{red, blue, white}`: `true` when the source is `derived` (an estimate) |
+| `hive_priority_source` | object | `{red, blue, white}`: `community sheet`, `community sheet note`, `HeroBSS stat list`, `playstyle review` or (older data) `derived` |
+| `hive_priority_derived` | object | `{red, blue, white}`: `true` when the source is `playstyle review` or `derived` (an estimate) |
 | `hive_priority_basis` | object | `{red, blue, white}`: list of short strings explaining the value (the app's "Why?" tooltip) |
 | `tradeable` | bool / null | `null` = unknown |
 | `tradeable_note` | string / null | |
@@ -82,7 +82,7 @@ For each colour, `hive_priority` is:
 - `true`: the level is **Highest** or **High** (red: also if the boost is on the HeroBSS stat list)
 - `false`: not a top priority (not the same as useless)
 
-`hive_priority_source` says where the value comes from. Anything other than `derived` is shown with a **Community** badge; `derived` values get a muted **Derived** badge and an outlined `~` list badge, because they are estimates worked out by the rules in `meta.hive_priority.derivation_rules`. Settings → *Include derived (estimated) priorities* (on by default) decides whether derived values count for the badges, the *Priority only* filter, the *Priority first* sort and the counter.
+`hive_priority_source` says where the value comes from. `community sheet`, `community sheet note` and `HeroBSS stat list` are shown with a **Community** badge. `playstyle review` gets a muted **Playstyle** badge (rated by what that hive colour's bees and boosts actually use) and `derived` a muted **Derived** badge; both get an outlined `~` list badge, because they are estimates (rules in `meta.hive_priority.derivation_rules`). Settings → *Include derived (estimated) priorities* (on by default) decides whether derived values count for the badges, the *Priority only* filter, the *Priority first* sort and the counter.
 
 Older data (schema 2) could have `null` here; the app still shows that as "No data for this hive colour", never as "not priority".
 
@@ -96,7 +96,7 @@ Each method gets a score: a rarity word, or for "1 in N" odds `1.2 + 0.8·log10(
 - Unknown extra fields are ignored, and every field except `id` is optional.
 - A missing icon shows a grey "?" placeholder.
 - If `stickers.json` in the external `data/` folder is broken, the app says so and uses its built-in copy.
-- If the external `stickers.json` has a `schema_version` below 3 and the built-in copy is newer, the app uses the built-in copy and offers to update the folder (backing up the old file).
+- If the external `stickers.json` has an older `schema_version` than the built-in copy, the app uses the built-in copy and offers to update the folder (backing up the old file).
 - Every known obtain method is always listed, whatever `source_status` is. If `easiest_method` is missing (old data), the app shows `obtain_summary`, then the first obtain method, and only then "No source listed".
 
 ## Licence

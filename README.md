@@ -21,10 +21,10 @@ Track every Bee Swarm Simulator sticker you've stacked, sorted from easiest to i
 
 - **All 291 stickers** (259 hive stickers, 12 hive skins, 12 cub skins, 6 vouchers, plus 2 secret stickers), sorted **easiest to impossible**.
 - **Difficulty tiers** from 1 Easy to 6 Limited, shown as coloured badges.
-- **Hive-colour selector** (Red / Blue / White / All) with **★ Priority for your hive** badges, R / B / W chips in All mode, a *Priority only* filter, a *Priority first* sort and a priority progress counter. Every sticker has a rating for every colour: **Community** ratings come from the guides, and **Derived** ones (outlined badge, `~`) are estimates you can switch off in Settings.
+- **Hive-colour selector** (Red / Blue / White / All) with **★ Priority for your hive** badges, R / B / W chips in All mode, a *Priority only* filter, a *Priority first* sort and a priority progress counter. Every sticker has a rating for every colour: **Community** ratings come from the guides; **Playstyle** ratings (outlined badge, `~`) are estimates based on what each hive colour's bees and boosts actually use, and you can switch them off in Settings.
 - **Missing / Done / All tabs** plus a *Next 10 easiest missing* view. Tick a sticker and it moves to Done.
 - **Search and filters**: text search, category, group, tier, hide limited stickers. The 2 **secret stickers** that aren't in the in-game index (the YouTube **Play Button** and the **Gamer Chat Icon**) are listed too; untick *Show secret stickers* to hide them.
-- **Per-category progress** (`Hive Stickers 12/259 · Hive Skins 1/12 · …`) and an overall progress bar.
+- **Per-category progress** (`Hive Stickers 12/261 · Hive Skins 1/12 · …`) and an overall progress bar out of all 291. The 2 secret stickers count too (untick *Show secret stickers* to leave them out).
 - **Every obtain method** with its odds (as a % and "1 in N"), availability, notes, Sticker Printer egg odds, Sticker-Seeker quest chances and tips. Stickers you can't get right now are marked **Seasonal**, **Ended** or **Exclusive**, with every known source still listed.
 - **Import / export progress** (merge or replace).
 - **Editable data**: drop an updated `data/` folder next to the exe; no rebuild needed.
@@ -97,7 +97,7 @@ Data contributions are licensed under CC BY-SA 3.0, like the rest of the data.
   - the **HeroBSS Red Boost Guide** stat list (red hives);
   - as a blue-hive cross-check, **["Sticker Stack Priority for Blue Hives"](https://docs.google.com/spreadsheets/d/1wmk66W3HmubRozLEEcPiQ4A3bSui6S25bommqqKtlQA)** by baspas and pinecheese.
 
-  Values marked **Derived** are **estimates**, not community-rated and not official advice: where no guide rates a sticker for a hive colour, the rating is worked out from how the same boost is rated for similar stickers (rules in `meta.hive_priority.derivation_rules` in `stickers.json`). Settings → *Include derived (estimated) priorities* turns them off.
+  Values marked **Playstyle** (or **Derived** in older data) are **estimates**, not community-rated and not official advice: where the community sheet doesn't rate a sticker for a hive colour, the rating comes from what that colour's bees and boosts actually use, e.g. goo and honey tokens favour white, flames and crit favour red, bubbles and hive conversion favour blue (rules in `meta.hive_priority.derivation_rules` in `stickers.json`). Settings → *Include derived (estimated) priorities* turns them off.
 
   These ratings are the original authors' work; the flags are only a summary of them. If you're an author and want your information changed or removed, please [open an issue](https://github.com/qxDawidxp/bss-sticker-tracker/issues) and it will be done.
 - **Sticker icons** (`data/icons/`) are **game art from Bee Swarm Simulator, © Onett / Onett Games**, taken from the wiki. They are used for identification only, are **not** covered by the MIT or CC licences, and no ownership is claimed. The app's own icon is a generic honeycomb, not game art.

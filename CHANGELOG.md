@@ -5,6 +5,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-09
+
+### Changed
+- Data v3.3: hive priorities researched per hive playstyle (goo and honey tokens favour white, flames and crit favour red, bubbles and hive conversion favour blue).
+  - New **Playstyle** badge for priorities rated by what each hive colour's bees and boosts use, not by the community sheet. *Include derived (estimated) priorities* covers Playstyle and Derived values.
+  - The data version may now be a string such as `"3.3"`; it is compared leniently, and an external data folder with an older version is offered an update.
+- The top progress counts include the 2 secret stickers (Hive Stickers x/261, overall x/291) while *Show secret stickers* is ticked.
+
+### Fixed
+- JSON files saved with a UTF-8 byte-order mark (as some Windows editors do) now load instead of being rejected.
+
 ## [1.1.0] - 2026-12-09
 
 ### Added
@@ -33,6 +44,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - About & credits dialog with data version, data source, licences and the disclaimer.
 - GitHub Actions: Windows exe and data zip built on every `v*` tag; CI runs the data tests.
 
-[Unreleased]: https://github.com/qxDawidxp/bss-sticker-tracker/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/qxDawidxp/bss-sticker-tracker/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/qxDawidxp/bss-sticker-tracker/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/qxDawidxp/bss-sticker-tracker/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/qxDawidxp/bss-sticker-tracker/releases/tag/v1.0.0
